@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>General CareLine - Doctor</title>
+  <link rel="stylesheet" href="style.css" />
+  <link rel="manifest" href="/manifest.json" />
+  <meta name="theme-color" content="#064e3b" />
+  <link rel="apple-touch-icon" href="/icons/icon-192.png" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-in" style="max-width:64rem">
+      <div>
+        <p class="who" id="who"></p>
+        <p class="where">Doctor account</p>
+      </div>
+      <button class="btn btn-outline" id="logout">Sign out</button>
+    </div>
+  </header>
+
+  <main class="container" id="pendingBox" hidden>
+    <div class="card" style="max-width:32rem">
+      <h2 id="pendingTitle"></h2>
+      <p class="muted" id="pendingText"></p>
+    </div>
+  </main>
+
+  <main class="container wide" id="mainArea">
+    <div class="tabs three" role="tablist" aria-label="Sections">
+      <button class="tab" role="tab" data-tab="patients" aria-selected="true">Patients <span class="count" id="unreadTotal" hidden></span></button>
+      <button class="tab" role="tab" data-tab="appointments" aria-selected="false">Appointments <span class="count" id="pendingCount" hidden></span></button>
+      <button class="tab" role="tab" data-tab="code" aria-selected="false">My profile</button>
+    </div>
+
+    <div class="alert" id="pageError" role="alert" hidden></div>
+
+    <!-- PATIENTS + CHAT -->
+    <section id="panel-patients">
+      <div class="split" id="split">
+        <div class="pane-list">
+          <div class="plist-wrap">
+            <p class="pane-empty" id="pEmpty" hidden>No patients yet. Give your code to a patient so they can sign up. You can find it in the My profile tab.</p>
+            <ul class="plist" id="plist"></ul>
+          </div>
+        </div>
+
+        <div class="pane-chat">
+          <p class="placeholder" id="chatEmpty">Choose a patient to start chatting.</p>
+          <div class="chat" id="chatBox" hidden>
+            <div class="chat-head">
+              <div class="who-chat">
+                <button type="button" class="back-btn" id="backBtn">Back</button>
+                <div>
+                  <strong id="chatName"></strong>
+                  <small id="chatPhone"></small>
+                </div>
+              </div>
+              <span class="status" id="status">Connecting...</span>
+            </div>
+            <div class="msgs" id="msgs" aria-live="polite">
+              <p class="empty" id="empty">No messages yet. Write to your patient below.</p>
+            </div>
+            <form class="msg-form" id="msgForm">
+              <label class="sr-only" for="msgInput">Message</label>
+              <input id="msgInput" maxlength="2000" placeholder="Write a message" autocomplete="off" />
+              <button class="btn" id="sendBtn" type="submit" disabled>Send</button>
+            </form>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- APPOINTMENTS -->
+    <section id="panel-appointments" hidden>
+      <div class="filters" role="group" aria-label="Filter appointments">
+        <button class="chip" data-filter="pending" aria-pressed="true">Waiting for you</button>
+        <button class="chip" data-filter="confirmed" aria-pressed="false">Confirmed</button>
+        <button class="chip" data-filter="all" aria-pressed="false">All</button>
+      </div>
+      <p class="muted" id="apptEmpty" hidden></p>
+      <ul class="appts" id="apptList"></ul>
+    </section>
+
+    <!-- CODE -->
+    <section id="panel-code" hidden style="max-width:32rem">
+      <h2 class="section-title">Your doctor code</h2>
+      <div class="code-card">
+        <p>Give this code to your patients. They enter it when they sign up. It links them to you only.</p>
+        <div class="code-row">
+          <span class="code" id="code"></span>
+          <button class="btn" id="copy">Copy code</button>
+        </div>
+      </div>
+
+      <form class="card" id="feeForm" style="margin-top:24px">
+        <h2>Consultation fee</h2>
+        <div class="field">
+          <label for="feeInput">Fee per appointment (&#8358;)</label>
+          <input id="feeInput" type="number" min="0" max="1000000" step="100" inputmode="numeric" required />
+          <p class="hint">Patients pay this when they book. Enter 0 to keep consultations free.</p>
+        </div>
+        <div class="alert" id="feeError" role="alert" hidden></div>
+        <div class="notice" id="feeDone" role="status" hidden></div>
+        <button class="btn" id="feeBtn" type="submit">Save fee</button>
+      </form>
+    </section>
+  </main>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="app.js"></script>
+  <script src="doctor.js"></script>
+</body>
+</html>

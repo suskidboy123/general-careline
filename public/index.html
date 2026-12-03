@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>General CareLine - Sign in</title>
+  <link rel="stylesheet" href="style.css" />
+  <link rel="manifest" href="/manifest.json" />
+  <meta name="theme-color" content="#064e3b" />
+  <link rel="apple-touch-icon" href="/icons/icon-192.png" />
+</head>
+<body>
+  <div class="auth">
+    <aside class="auth-side">
+      <p class="brand">General CareLine</p>
+      <div>
+        <h1>Talk to your own doctor.</h1>
+        <p class="lead">Book appointments and message the doctor your hospital assigned you. Your conversation stays between you and that doctor.</p>
+        <div class="code-card">
+          <p>Your doctor gives you a code like this. It connects you to them.</p>
+          <div class="code-row"><span class="code">DR-7K2M9Q</span></div>
+        </div>
+      </div>
+      <p class="foot">For patients and doctors in Nigerian hospitals.</p>
+    </aside>
+
+    <main class="auth-main">
+      <div class="auth-box">
+        <div class="tabs" role="tablist" aria-label="Account type">
+          <button class="tab" role="tab" data-role="patient" aria-selected="true">I'm a patient</button>
+          <button class="tab" role="tab" data-role="doctor" aria-selected="false">I'm a doctor</button>
+        </div>
+
+        <h2 id="title"></h2>
+        <p class="sub" id="subtitle"></p>
+
+        <form id="form" novalidate>
+          <div class="field" data-modes="register">
+            <label for="name">Full name</label>
+            <input id="name" autocomplete="name" required />
+          </div>
+
+          <div class="field">
+            <label for="email">Email</label>
+            <input id="email" type="email" autocomplete="email" required />
+          </div>
+
+          <div class="field" data-modes="register">
+            <label for="phone">Phone number</label>
+            <input id="phone" type="tel" autocomplete="tel" placeholder="0803 000 0000" />
+          </div>
+
+          <div class="field" data-modes="register" data-roles="doctor">
+            <label for="hospital">Hospital</label>
+            <input id="hospital" placeholder="e.g. Lagos University Teaching Hospital" required />
+          </div>
+
+          <div class="field" data-modes="register" data-roles="doctor">
+            <label for="mdcn">MDCN licence number</label>
+            <input id="mdcn" required />
+            <p class="hint">We check this before your account is approved.</p>
+          </div>
+
+          <div class="field" data-modes="register" data-roles="patient">
+            <label for="doctorCode">Doctor code</label>
+            <input id="doctorCode" placeholder="DR-XXXXXX" autocapitalize="characters" spellcheck="false" required />
+            <p class="hint">Ask your doctor for their code. It links you to that doctor only.</p>
+          </div>
+
+          <div class="field">
+            <label for="password">Password</label>
+            <div class="pw-wrap">
+              <input id="password" type="password" required />
+              <button type="button" class="pw-toggle" id="pwToggle" aria-label="Show password">Show</button>
+            </div>
+            <p class="hint" data-modes="register">At least 8 characters.</p>
+          </div>
+
+          <div class="alert" id="error" role="alert" hidden></div>
+          <button class="btn btn-block" id="submit" type="submit"></button>
+        </form>
+
+        <p class="switch">
+          <span id="switchText"></span>
+          <button type="button" class="link-btn" id="switchBtn"></button>
+        </p>
+      </div>
+    </main>
+  </div>
+
+  <script src="app.js"></script>
+  <script src="auth.js"></script>
+</body>
+</html>

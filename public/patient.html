@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>General CareLine - Patient</title>
+  <link rel="stylesheet" href="style.css" />
+  <link rel="manifest" href="/manifest.json" />
+  <meta name="theme-color" content="#064e3b" />
+  <link rel="apple-touch-icon" href="/icons/icon-192.png" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-in">
+      <div>
+        <p class="who" id="who"></p>
+        <p class="where" id="where">Loading your doctor...</p>
+      </div>
+      <button class="btn btn-outline" id="logout">Sign out</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <div class="tabs" role="tablist" aria-label="Sections">
+      <button class="tab" role="tab" data-tab="chat" aria-selected="true">Chat</button>
+      <button class="tab" role="tab" data-tab="appointments" aria-selected="false">Appointments</button>
+    </div>
+
+    <div class="alert" id="pageError" role="alert" hidden></div>
+    <div class="notice" id="pageNotice" role="status" hidden></div>
+
+    <!-- CHAT -->
+    <section id="panel-chat">
+      <div class="chat">
+        <div class="chat-head">
+          <strong id="chatDoctor">Your doctor</strong>
+          <span class="status" id="status">Connecting...</span>
+        </div>
+        <div class="msgs" id="msgs" aria-live="polite">
+          <p class="empty" id="empty">No messages yet. Write to your doctor below.</p>
+        </div>
+        <form class="msg-form" id="msgForm">
+          <label class="sr-only" for="msgInput">Message</label>
+          <input id="msgInput" maxlength="2000" placeholder="Write a message" autocomplete="off" />
+          <button class="btn" id="sendBtn" type="submit" disabled>Send</button>
+        </form>
+      </div>
+    </section>
+
+    <!-- APPOINTMENTS -->
+    <section id="panel-appointments" class="stack" hidden>
+      <form class="card" id="apptForm">
+        <h2>Book an appointment</h2>
+        <div class="field">
+          <label for="apptDate">Date and time</label>
+          <input id="apptDate" type="datetime-local" required />
+        </div>
+        <div class="field">
+          <label for="apptReason">Reason for visit</label>
+          <textarea id="apptReason" rows="3" maxlength="500" placeholder="Briefly tell your doctor what this is about"></textarea>
+        </div>
+        <p class="muted" id="feeNote" style="margin-bottom:16px"></p>
+        <div class="alert" id="apptError" role="alert" hidden></div>
+        <div class="notice" id="apptDone" role="status" hidden></div>
+        <button class="btn" id="apptBtn" type="submit">Request appointment</button>
+      </form>
+
+      <div>
+        <h2 class="section-title">Your appointments</h2>
+        <p class="muted" id="apptEmpty">You have no appointments yet. Book one above.</p>
+        <ul class="appts" id="apptList"></ul>
+      </div>
+    </section>
+  </main>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="app.js"></script>
+  <script src="patient.js"></script>
+</body>
+</html>

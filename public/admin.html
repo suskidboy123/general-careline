@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex" />
+  <title>General CareLine - Admin</title>
+  <link rel="stylesheet" href="style.css" />
+  <link rel="manifest" href="/manifest.json" />
+  <meta name="theme-color" content="#064e3b" />
+  <link rel="apple-touch-icon" href="/icons/icon-192.png" />
+</head>
+<body>
+  <header class="topbar" id="topbar" hidden>
+    <div class="topbar-in" style="max-width:64rem">
+      <div>
+        <p class="who">Admin</p>
+        <p class="where">Owner dashboard</p>
+      </div>
+      <button class="btn btn-outline" id="logout">Sign out</button>
+    </div>
+  </header>
+
+  <main class="container wide">
+    <!-- LOGIN -->
+    <section id="loginView" hidden style="max-width:26rem;margin:48px auto">
+      <form class="card" id="loginForm">
+        <h2>Admin sign in</h2>
+        <div class="field">
+          <label for="email">Email</label>
+          <input id="email" type="email" autocomplete="username" required />
+        </div>
+        <div class="field">
+          <label for="password">Password</label>
+          <input id="password" type="password" autocomplete="current-password" required />
+        </div>
+        <div class="alert" id="loginError" role="alert" hidden></div>
+        <button class="btn btn-block" id="loginBtn" type="submit">Sign in</button>
+      </form>
+    </section>
+
+    <!-- DASHBOARD -->
+    <section id="dash" hidden>
+      <div class="tabs four" role="tablist" aria-label="Sections">
+        <button class="tab" role="tab" data-tab="overview" aria-selected="true">Overview</button>
+        <button class="tab" role="tab" data-tab="doctors" aria-selected="false">Doctors <span class="count" id="waitingCount" hidden></span></button>
+        <button class="tab" role="tab" data-tab="patients" aria-selected="false">Patients</button>
+        <button class="tab" role="tab" data-tab="appointments" aria-selected="false">Bookings</button>
+      </div>
+
+      <div class="alert" id="pageError" role="alert" hidden></div>
+
+      <section id="panel-overview">
+        <div class="stats" id="stats"></div>
+        <div class="two-col">
+          <div>
+            <h2 class="section-title">Recent signups</h2>
+            <ul class="line-list" id="recentUsers"></ul>
+          </div>
+          <div>
+            <h2 class="section-title">Recent payments</h2>
+            <ul class="line-list" id="recentPaid"></ul>
+          </div>
+        </div>
+        <p class="muted" style="margin-top:24px">Chat messages are private. Only the number of messages is shown here, never the text.</p>
+      </section>
+
+      <section id="panel-doctors" hidden>
+        <div class="filters" role="group" aria-label="Filter doctors">
+          <button class="chip" data-filter="pending" aria-pressed="true">Waiting for approval</button>
+          <button class="chip" data-filter="approved" aria-pressed="false">Approved</button>
+          <button class="chip" data-filter="all" aria-pressed="false">All</button>
+        </div>
+        <p class="muted" id="doctorsEmpty" hidden></p>
+        <ul class="appts" id="doctorsList"></ul>
+      </section>
+
+      <section id="panel-patients" hidden>
+        <p class="muted" id="patientsEmpty" hidden>No patients yet.</p>
+        <ul class="appts" id="patientsList"></ul>
+      </section>
+
+      <section id="panel-appointments" hidden>
+        <p class="muted" id="apptEmpty" hidden>No bookings yet.</p>
+        <ul class="appts" id="apptList"></ul>
+      </section>
+    </section>
+  </main>
+
+  <script src="app.js"></script>
+  <script src="admin.js"></script>
+</body>
+</html>
