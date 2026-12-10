@@ -41,11 +41,12 @@
 
     <!-- DASHBOARD -->
     <section id="dash" hidden>
-      <div class="tabs four" role="tablist" aria-label="Sections">
+      <div class="tabs five" role="tablist" aria-label="Sections">
         <button class="tab" role="tab" data-tab="overview" aria-selected="true">Overview</button>
         <button class="tab" role="tab" data-tab="doctors" aria-selected="false">Doctors <span class="count" id="waitingCount" hidden></span></button>
         <button class="tab" role="tab" data-tab="patients" aria-selected="false">Patients</button>
         <button class="tab" role="tab" data-tab="appointments" aria-selected="false">Bookings</button>
+        <button class="tab" role="tab" data-tab="reports" aria-selected="false">Reports <span class="count" id="reportCount" hidden></span></button>
       </div>
 
       <div class="alert" id="pageError" role="alert" hidden></div>
@@ -78,6 +79,17 @@
       <section id="panel-patients" hidden>
         <p class="muted" id="patientsEmpty" hidden>No patients yet.</p>
         <ul class="appts" id="patientsList"></ul>
+      </section>
+
+      <section id="panel-reports" hidden>
+        <div class="filters" role="group" aria-label="Filter reports">
+          <button class="chip" data-rfilter="new" aria-pressed="true">New</button>
+          <button class="chip" data-rfilter="reviewing" aria-pressed="false">Reviewing</button>
+          <button class="chip" data-rfilter="resolved" aria-pressed="false">Resolved</button>
+          <button class="chip" data-rfilter="all" aria-pressed="false">All</button>
+        </div>
+        <p class="muted" id="reportsEmpty" hidden>No reports here.</p>
+        <ul class="appts" id="reportsList"></ul>
       </section>
 
       <section id="panel-appointments" hidden>

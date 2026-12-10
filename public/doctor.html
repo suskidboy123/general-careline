@@ -57,7 +57,7 @@
                   <small id="chatPhone"></small>
                 </div>
               </div>
-              <span class="status" id="status">Connecting...</span>
+              <div class="head-right"><span class="status" id="status">Connecting...</span><button type="button" class="link-btn" id="reportBtn">Report</button></div>
             </div>
             <div class="msgs" id="msgs" aria-live="polite">
               <p class="empty" id="empty">No messages yet. Write to your patient below.</p>
@@ -107,6 +107,39 @@
       </form>
     </section>
   </main>
+
+
+  <!-- REPORT A PROBLEM -->
+  <dialog id="reportDialog" aria-labelledby="reportTitle">
+    <form id="reportForm">
+      <h2 id="reportTitle">Report a problem</h2>
+      <p class="muted" style="margin-bottom:16px">Only the General CareLine team will read this.</p>
+      <div class="field">
+        <label for="reportReason">What happened?</label>
+        <select id="reportReason" required>
+          <option value="money_outside_app">Asked for money outside the app</option>
+          <option value="inappropriate_behaviour">Inappropriate or abusive behaviour</option>
+          <option value="fake_identity">Not who they say they are</option>
+          <option value="harmful_advice">Dangerous medical advice</option>
+          <option value="other">Something else</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="reportDetails">Tell us more</label>
+        <textarea id="reportDetails" rows="4" minlength="10" maxlength="2000" required placeholder="What did they say or do, and when?"></textarea>
+      </div>
+      <label class="checkrow" for="reportChat">
+        <input type="checkbox" id="reportChat" />
+        <span>Include our recent chat messages so the team can see what happened. If you leave this unticked, your chat stays private.</span>
+      </label>
+      <div class="alert" id="reportError" role="alert" hidden></div>
+      <div class="notice" id="reportDone" role="status" hidden></div>
+      <div class="dialog-actions">
+        <button type="button" class="btn btn-outline dark" id="reportCancel">Cancel</button>
+        <button type="submit" class="btn" id="reportSend">Send report</button>
+      </div>
+    </form>
+  </dialog>
 
   <script src="/socket.io/socket.io.js"></script>
   <script src="app.js"></script>

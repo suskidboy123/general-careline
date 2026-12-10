@@ -35,7 +35,9 @@ function redirect(url) {
 function goHome(user) {
   redirect(user.role === "patient" ? "patient.html" : user.role === "admin" ? "admin.html" : "doctor.html");
 }
-function logout() {
+async function logout() {
+  // Stop notifications on this phone, so the next person to use it does not get this person's alerts
+  try { await Promise.race([unsubscribePush(), new Promise((r) => setTimeout(r, 1500))]); } catch {}
   store.remove("token");
   store.remove("user");
   location.href = "index.html";
@@ -66,6 +68,7 @@ async function request(path, { method = "GET", body } = {}) {
   if (!res.ok) {
     const err = new Error(data.message || "Something went wrong. Try again.");
     err.status = res.status;
+    err.code = data.code;
     throw err;
   }
   return data;
@@ -119,7 +122,104 @@ window.addEventListener("beforeinstallprompt", (e) => {
   });
   document.body.append(btn);
 });
-// 5000 -> "₦5,000"
-function naira(n) {
-  return "\u20A6" + Number(n || 0).toLocaleString("en-NG");
-} 
+
+/* ---------- Phone notifications (push) ---------- */
+const pushSupported = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+
+function urlBase64ToUint8Array(b64) {
+  const pad = "=".repeat((4 - (b64.length % 4)) % 4);
+  const raw = atob((b64 + pad).replace(/-/g, "+").replace(/_/g, "/"));
+  return Uint8Array.from([...raw].map((c) => c.charCodeAt(0)));
+}
+
+// Registers this phone with the server so it can receive notifications
+async function subscribePush() {
+  const { key } = await request("/push/key");
+  if (!key) throw new Error("Notifications are not switched on at the server yet.");
+  const reg = await navigator.serviceWorker.ready;
+  let sub = await reg.pushManager.getSubscription();
+  if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToUint8Array(key) });
+  await request("/push/subscribe", { method: "POST", body: { subscription: sub.toJSON() } });
+}
+
+async function unsubscribePush() {
+  if (!pushSupported()) return;
+  const reg = await navigator.serviceWorker.getRegistration();
+  const sub = reg && (await reg.pushManager.getSubscription());
+  if (!sub) return;
+  await request("/push/unsubscribe", { method: "POST", body: { endpoint: sub.endpoint } }).catch(() => {});
+  await sub.unsubscribe().catch(() => {});
+}
+
+// Shows a "Turn on notifications" bar. If they already said yes before, it quietly registers this phone again.
+async function showPushPrompt() {
+  if (!pushSupported()) return;
+  try {
+    if (Notification.permission === "granted") { await subscribePush(); return; }
+    if (Notification.permission !== "default") return; // they said no, so we do not nag
+    if (!(await request("/push/key")).key) return;      // the server has no notification keys yet
+  } catch { return; }
+  if (document.getElementById("pushBar")) return;
+
+  const bar = el("div", "push-bar");
+  bar.id = "pushBar";
+  bar.append(el("span", "", "Get a phone notification when something new happens, even when the app is closed."));
+  const on = el("button", "btn btn-sm", "Turn on");
+  on.type = "button";
+  const later = el("button", "link-btn", "Not now");
+  later.type = "button";
+  on.addEventListener("click", async () => {
+    on.disabled = true;
+    try {
+      if ((await Notification.requestPermission()) === "granted") {
+        await subscribePush();
+        bar.textContent = "Notifications are on.";
+        setTimeout(() => bar.remove(), 2500);
+      } else bar.remove();
+    } catch (e) {
+      bar.textContent = e.message;
+      setTimeout(() => bar.remove(), 4000);
+    }
+  });
+  later.addEventListener("click", () => bar.remove());
+  bar.append(on, later);
+  (document.querySelector("main") || document.body).prepend(bar);
+}
+
+/* ---------- Report a problem (patient and doctor chat pages) ---------- */
+function setupReport(openBtn, getPatientId) {
+  const dlg = document.getElementById("reportDialog");
+  if (!dlg || !openBtn) return;
+  const $ = (id) => document.getElementById(id);
+  openBtn.addEventListener("click", () => {
+    $("reportForm").reset();
+    $("reportError").hidden = true;
+    $("reportDone").hidden = true;
+    $("reportSend").disabled = false;
+    dlg.showModal();
+  });
+  $("reportCancel").addEventListener("click", () => dlg.close());
+  $("reportForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    $("reportError").hidden = true;
+    $("reportSend").disabled = true;
+    try {
+      await request("/reports", {
+        method: "POST",
+        body: {
+          reason: $("reportReason").value,
+          details: $("reportDetails").value,
+          includeChat: $("reportChat").checked,
+          patientId: getPatientId ? getPatientId() : undefined,
+        },
+      });
+      $("reportDone").textContent = "Thank you. Your report was sent to the General CareLine team.";
+      $("reportDone").hidden = false;
+      setTimeout(() => dlg.close(), 2200);
+    } catch (err) {
+      $("reportError").textContent = err.message;
+      $("reportError").hidden = false;
+      $("reportSend").disabled = false;
+    }
+  });
+}

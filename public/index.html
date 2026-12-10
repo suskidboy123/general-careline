@@ -76,19 +76,34 @@
             <p class="hint" data-modes="register">At least 8 characters.</p>
           </div>
 
+          <div class="field" data-modes="register">
+            <label class="checkrow" for="terms">
+              <input type="checkbox" id="terms" required />
+              <span>I agree to the <a href="terms.html" target="_blank" rel="noopener">Terms of Use</a> and the <a href="privacy.html" target="_blank" rel="noopener">Privacy Policy</a>.</span>
+            </label>
+          </div>
+
           <div class="alert" id="error" role="alert" hidden></div>
           <button class="btn btn-block" id="submit" type="submit"></button>
         </form>
+
+        <div id="googleWrap" hidden>
+          <div class="or"><span>or</span></div>
+          <p class="hint" id="googleHint" style="margin:0 0 10px;text-align:center" hidden></p>
+          <div id="googleBtn"></div>
+        </div>
 
         <p class="switch">
           <span id="switchText"></span>
           <button type="button" class="link-btn" id="switchBtn"></button>
         </p>
+        <p class="legal"><a href="terms.html">Terms of Use</a> &middot; <a href="privacy.html">Privacy Policy</a></p>
       </div>
     </main>
   </div>
 
   <script src="app.js"></script>
   <script src="auth.js"></script>
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
 </body>
 </html>

@@ -1,7 +1,6 @@
-// npm i express mongoose bcryptjs jsonwebtoken cors dotenv socket.io
+// npm i express mongoose bcryptjs jsonwebtoken cors dotenv socket.io web-push google-auth-library
 // .env: MONGO_URI=...  JWT_SECRET=long-random-string  PORT=5000
 require("dotenv").config();
-require("node:dns").setServers(["8.8.8.8", "1.1.1.1"]);
 const express = require("express");
 const http = require("http");
 const cors = require("cors");
@@ -10,6 +9,8 @@ const jwt = require("jsonwebtoken");
 const crypto = require("crypto");
 const mongoose = require("mongoose");
 const { Server } = require("socket.io");
+const webpush = require("web-push");
+const { OAuth2Client } = require("google-auth-library");
 
 process.on("unhandledRejection", (e) => console.error("Unhandled error:", e)); // keeps the server alive if one request fails
 const app = express();
@@ -35,6 +36,9 @@ const userSchema = new mongoose.Schema(
     approvalStatus: { type: String, enum: ["pending", "approved", "rejected"], default: "approved" }, // doctors start as "pending"
     // patient only: the ONE doctor this patient is linked to
     doctor: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
+    // when the person accepted the Terms and Privacy Policy
+    termsAcceptedAt: Date,
+    termsVersion: String,
   },
   { timestamps: true }
 );
@@ -71,7 +75,86 @@ const Message = mongoose.model(
   )
 );
 
+// One row per phone/browser that agreed to get notifications
+const PushSub = mongoose.model(
+  "PushSub",
+  new mongoose.Schema(
+    {
+      user: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true, index: true },
+      endpoint: { type: String, required: true, unique: true },
+      keys: { p256dh: String, auth: String },
+    },
+    { timestamps: true }
+  )
+);
+
+// A patient reporting their doctor (or a doctor reporting a patient) to the owner
+const REPORT_REASONS = ["money_outside_app", "inappropriate_behaviour", "fake_identity", "harmful_advice", "other"];
+const Report = mongoose.model(
+  "Report",
+  new mongoose.Schema(
+    {
+      reporter: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
+      reporterRole: String,
+      reported: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
+      reportedRole: String,
+      reason: { type: String, enum: REPORT_REASONS, required: true },
+      details: { type: String, maxlength: 2000 },
+      includeChat: { type: Boolean, default: false },
+      chatSnapshot: [{ from: String, text: String, at: Date }], // only filled if the reporter chose to include the chat
+      status: { type: String, enum: ["new", "reviewing", "resolved"], default: "new" },
+      adminNote: String,
+    },
+    { timestamps: true }
+  )
+);
+
 /* ---------- HELPERS ---------- */
+const TERMS_VERSION = "2026-12-09"; // change this when you change the Terms, so you know who accepted which version
+const TERMS_MESSAGE = "Please accept the Terms and Privacy Policy to create an account";
+const naira = (n) => "\u20A6" + Number(n || 0).toLocaleString("en-NG");
+const when = (d) =>
+  new Date(d).toLocaleString("en-NG", { timeZone: "Africa/Lagos", weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+
+// ----- Phone notifications (Web Push). Needs VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY in .env -----
+let pushReady = false;
+try {
+  if (process.env.VAPID_PUBLIC_KEY && process.env.VAPID_PRIVATE_KEY) {
+    webpush.setVapidDetails(
+      process.env.VAPID_SUBJECT || "mailto:" + (process.env.ADMIN_EMAIL || "admin@example.com"),
+      process.env.VAPID_PUBLIC_KEY,
+      process.env.VAPID_PRIVATE_KEY
+    );
+    pushReady = true;
+  }
+} catch (e) {
+  console.error("Notifications are off:", e.message);
+}
+
+// Sends a notification to every phone/browser this person turned notifications on for. Never throws.
+async function notifyUser(userId, payload) {
+  if (!pushReady) return;
+  const subs = await PushSub.find({ user: userId });
+  const body = JSON.stringify(payload);
+  await Promise.all(
+    subs.map(async (s) => {
+      try {
+        await webpush.sendNotification({ endpoint: s.endpoint, keys: s.keys }, body, { TTL: 86400 });
+      } catch (e) {
+        if (e.statusCode === 404 || e.statusCode === 410) await PushSub.deleteOne({ _id: s._id }); // phone no longer wants them
+        else console.error("Push error:", e.statusCode || e.message);
+      }
+    })
+  );
+}
+const notifySafe = (userId, payload) => notifyUser(userId, payload).catch((e) => console.error("Push error:", e.message));
+const notifyAdmins = async (payload) => {
+  const admins = await User.find({ role: "admin" }).select("_id");
+  admins.forEach((a) => notifySafe(a._id, payload));
+};
+
+// ----- Sign in with Google. Needs GOOGLE_CLIENT_ID in .env -----
+const googleClient = process.env.GOOGLE_CLIENT_ID ? new OAuth2Client(process.env.GOOGLE_CLIENT_ID) : null;
 const sign = (u) => jwt.sign({ id: u._id, role: u.role }, process.env.JWT_SECRET, { expiresIn: "7d" });
 
 // What we send back about a user. A doctor who is not approved gets no code yet.
@@ -113,10 +196,12 @@ const auth = (roles = [], { allowUnapproved = false } = {}) => async (req, res, 
 // Doctor signs up -> system generates their code
 app.post("/api/auth/doctor/register", async (req, res) => {
   try {
-    const { name, email, phone, password, mdcnNumber, hospital } = req.body;
+    const { name, email, phone, password, mdcnNumber, hospital, acceptedTerms } = req.body;
+    if (acceptedTerms !== true) return res.status(400).json({ message: TERMS_MESSAGE });
     if (await User.exists({ email: email.toLowerCase() })) return res.status(400).json({ message: "Email already used" });
     const doctor = await User.create({
       role: "doctor", name, email, phone, mdcnNumber, hospital, approvalStatus: "pending",
+      termsAcceptedAt: new Date(), termsVersion: TERMS_VERSION,
       password: await bcrypt.hash(password, 12),
       doctorCode: await makeDoctorCode(),
     });
@@ -129,7 +214,8 @@ app.post("/api/auth/doctor/register", async (req, res) => {
 // Patient signs up WITH a doctor code -> locked to that doctor
 app.post("/api/auth/patient/register", async (req, res) => {
   try {
-    const { name, email, phone, password, doctorCode } = req.body;
+    const { name, email, phone, password, doctorCode, acceptedTerms } = req.body;
+    if (acceptedTerms !== true) return res.status(400).json({ message: TERMS_MESSAGE });
     const doctor = await User.findOne({
       role: "doctor", approvalStatus: { $nin: ["pending", "rejected"] }, // only approved doctors can take patients
       doctorCode: (doctorCode || "").trim().toUpperCase(),
@@ -138,6 +224,7 @@ app.post("/api/auth/patient/register", async (req, res) => {
     if (await User.exists({ email: email.toLowerCase() })) return res.status(400).json({ message: "Email already used" });
     const patient = await User.create({
       role: "patient", name, email, phone, doctor: doctor._id,
+      termsAcceptedAt: new Date(), termsVersion: TERMS_VERSION,
       password: await bcrypt.hash(password, 12),
     });
     res.status(201).json({
@@ -156,6 +243,60 @@ app.post("/api/auth/login", async (req, res) => {
   if (!user || !(await bcrypt.compare(password, user.password)))
     return res.status(400).json({ message: "Wrong email or password" });
   res.json({ token: sign(user), user: publicUser(user) });
+});
+
+// The login page asks which Google key to use (so the key is not written into the web pages)
+app.get("/api/config", (req, res) => res.json({ googleClientId: process.env.GOOGLE_CLIENT_ID || null }));
+
+// Continue with Google. Google proves the email is real; for NEW accounts we still need the doctor code
+// (patients) or the MDCN number and hospital (doctors), exactly like the normal sign-up.
+app.post("/api/auth/google", async (req, res) => {
+  try {
+    if (!googleClient) return res.status(503).json({ message: "Google sign-in is not set up yet" });
+    const { credential, role, loginOnly, doctorCode, mdcnNumber, hospital, phone, acceptedTerms } = req.body;
+    if (!["doctor", "patient"].includes(role)) return res.status(400).json({ message: "Choose patient or doctor first" });
+    let p;
+    try {
+      const ticket = await googleClient.verifyIdToken({ idToken: credential, audience: process.env.GOOGLE_CLIENT_ID });
+      p = ticket.getPayload();
+    } catch {
+      return res.status(401).json({ message: "Google sign-in failed. Please try again." });
+    }
+    if (!p.email || !p.email_verified) return res.status(400).json({ message: "Your Google email is not verified" });
+    const email = p.email.toLowerCase();
+
+    const existing = await User.findOne({ email });
+    if (existing) {
+      if (existing.role === "admin") return res.status(403).json({ message: "The admin account must sign in with a password" });
+      if (existing.role !== role)
+        return res.status(400).json({ message: `This email is registered as a ${existing.role}. Choose "I'm a ${existing.role}" and try again.` });
+      return res.json({ token: sign(existing), user: publicUser(existing) });
+    }
+    if (loginOnly)
+      return res.status(404).json({ code: "NO_ACCOUNT", message: "There is no account for this Google email yet. Fill in the details below, then continue with Google again." });
+    if (acceptedTerms !== true) return res.status(400).json({ message: TERMS_MESSAGE });
+
+    const fields = {
+      role, name: p.name || email.split("@")[0], email, phone,
+      termsAcceptedAt: new Date(), termsVersion: TERMS_VERSION,
+      password: await bcrypt.hash(crypto.randomBytes(32).toString("hex"), 12), // Google users never use a password
+    };
+    if (role === "patient") {
+      const doctor = await User.findOne({
+        role: "doctor", approvalStatus: { $nin: ["pending", "rejected"] },
+        doctorCode: (doctorCode || "").trim().toUpperCase(),
+      });
+      if (!doctor) return res.status(400).json({ message: "Invalid doctor code" });
+      fields.doctor = doctor._id;
+    } else {
+      if (!mdcnNumber || !hospital) return res.status(400).json({ message: "Enter your hospital and MDCN licence number" });
+      Object.assign(fields, { mdcnNumber, hospital, approvalStatus: "pending", doctorCode: await makeDoctorCode() });
+    }
+    const user = await User.create(fields);
+    res.status(201).json({ token: sign(user), user: publicUser(user) });
+  } catch (e) {
+    res.status(500).json({ message: e.message });
+  }
 });
 
 // Who am I? Used by the app on load (patients also get their linked doctor and that doctor's fee)
@@ -180,6 +321,10 @@ app.post("/api/appointments", auth(["patient"]), async (req, res) => {
     patient: req.user._id, doctor: req.user.doctor, date, reason: req.body.reason,
     fee, paymentStatus: fee > 0 ? "unpaid" : "free",
   });
+  notifySafe(req.user.doctor, {
+    title: "New appointment request", body: `${req.user.name} asked for an appointment on ${when(date)}.`,
+    url: "/doctor.html", tag: `appt-${appt._id}`,
+  });
   res.status(201).json(appt);
 });
 
@@ -199,6 +344,14 @@ app.patch("/api/appointments/:id", auth(["doctor"]), async (req, res) => {
   // If you decline a PAID appointment, refund the patient from your Paystack dashboard.
   appt.status = status;
   await appt.save();
+  if (status === "confirmed" || status === "declined")
+    notifySafe(appt.patient, {
+      title: status === "confirmed" ? "Appointment confirmed" : "Appointment declined",
+      body: status === "confirmed"
+        ? `${req.user.name} confirmed your appointment on ${when(appt.date)}.`
+        : `${req.user.name} could not take your appointment on ${when(appt.date)}.`,
+      url: "/patient.html", tag: `appt-${appt._id}`,
+    });
   res.json(appt);
 });
 
@@ -233,6 +386,10 @@ async function settlePayment(reference) {
     appt.paymentStatus = "paid";
     appt.paidAt = new Date();
     await appt.save();
+    notifySafe(appt.doctor, {
+      title: "Payment received", body: `A patient paid ${naira(appt.fee)} for the appointment on ${when(appt.date)}.`,
+      url: "/doctor.html", tag: `pay-${appt._id}`,
+    });
   }
   return appt;
 }
@@ -291,7 +448,7 @@ app.get("/api/admin/stats", admin, safe(async (req, res) => {
   const startOfDay = new Date();
   startOfDay.setHours(0, 0, 0, 0);
   const people = { $in: ["doctor", "patient"] };
-  const [doctors, pendingDoctors, patients, messages, byStatus, revenue, newToday, apptsToday, recentUsers, recentPayments] =
+  const [doctors, pendingDoctors, patients, messages, byStatus, revenue, newToday, apptsToday, recentUsers, recentPayments, reportsNew] =
     await Promise.all([
       User.countDocuments({ role: "doctor" }),
       User.countDocuments({ role: "doctor", approvalStatus: "pending" }),
@@ -303,10 +460,11 @@ app.get("/api/admin/stats", admin, safe(async (req, res) => {
       Appointment.countDocuments({ createdAt: { $gte: startOfDay } }),
       User.find({ role: people }).sort({ createdAt: -1 }).limit(8).select("name role createdAt"),
       Appointment.find({ paymentStatus: "paid" }).sort({ paidAt: -1 }).limit(8).select("fee paidAt patient doctor").populate("patient doctor", "name"),
+      Report.countDocuments({ status: "new" }),
     ]);
   const st = Object.fromEntries(byStatus.map((x) => [x._id, x.n]));
   res.json({
-    doctors, pendingDoctors, patients, messages, newToday, apptsToday,
+    doctors, pendingDoctors, patients, messages, newToday, apptsToday, reportsNew,
     appointments: {
       total: Object.values(st).reduce((a, b) => a + b, 0),
       pending: st.pending || 0, confirmed: st.confirmed || 0, completed: st.completed || 0, declined: st.declined || 0,
@@ -335,6 +493,8 @@ app.patch("/api/admin/doctors/:id", admin, safe(async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ message: "Invalid id" });
   const d = await User.findOneAndUpdate({ _id: req.params.id, role: "doctor" }, { approvalStatus: status }, { new: true });
   if (!d) return res.status(404).json({ message: "Doctor not found" });
+  if (status === "approved")
+    notifySafe(d._id, { title: "Account approved", body: "You can now sign in to get your doctor code.", url: "/doctor.html", tag: "approved" });
   res.json({ id: d._id, approvalStatus: d.approvalStatus });
 }));
 
@@ -344,6 +504,83 @@ app.get("/api/admin/patients", admin, safe(async (req, res) => {
 
 app.get("/api/admin/appointments", admin, safe(async (req, res) => {
   res.json(await Appointment.find().select("-paymentRefs").populate("patient doctor", "name").sort({ createdAt: -1 }).limit(300));
+}));
+
+
+/* ---------- REPORTS ---------- */
+// Patient reports their own doctor, or a doctor reports one of their patients.
+app.post("/api/reports", auth(["patient", "doctor"]), safe(async (req, res) => {
+  const { reason, includeChat } = req.body;
+  const details = String(req.body.details || "").trim().slice(0, 2000);
+  if (!REPORT_REASONS.includes(reason)) return res.status(400).json({ message: "Choose what happened" });
+  if (details.length < 10) return res.status(400).json({ message: "Please tell us what happened (at least 10 characters)" });
+
+  let patientId, doctorId, reportedId;
+  if (req.user.role === "patient") {
+    patientId = req.user._id; doctorId = req.user.doctor; reportedId = doctorId;
+  } else {
+    if (!mongoose.isValidObjectId(req.body.patientId)) return res.status(400).json({ message: "Open the chat with the patient first" });
+    if (!(await User.exists({ _id: req.body.patientId, doctor: req.user._id }))) return res.status(403).json({ message: "Forbidden" });
+    patientId = req.body.patientId; doctorId = req.user._id; reportedId = patientId;
+  }
+  if (!doctorId) return res.status(400).json({ message: "No doctor is linked to this account" });
+
+  const lastHour = new Date(Date.now() - 60 * 60 * 1000);
+  if ((await Report.countDocuments({ reporter: req.user._id, createdAt: { $gte: lastHour } })) >= 5)
+    return res.status(429).json({ message: "Too many reports in the last hour. Please try again later." });
+
+  // The chat is attached ONLY if the person ticked the box
+  let chatSnapshot = [];
+  if (includeChat === true) {
+    const msgs = await Message.find({ patient: patientId, doctor: doctorId }).sort({ createdAt: -1 }).limit(50);
+    chatSnapshot = msgs.reverse().map((m) => ({ from: String(m.sender) === String(doctorId) ? "doctor" : "patient", text: m.text, at: m.createdAt }));
+  }
+  await Report.create({
+    reporter: req.user._id, reporterRole: req.user.role,
+    reported: reportedId, reportedRole: req.user.role === "patient" ? "doctor" : "patient",
+    reason, details, includeChat: includeChat === true, chatSnapshot,
+  });
+  notifyAdmins({ title: "New report", body: "A user reported a problem. Open the Reports tab.", url: "/admin.html", tag: "report" });
+  res.status(201).json({ ok: true });
+}));
+
+app.get("/api/admin/reports", admin, safe(async (req, res) => {
+  const list = await Report.find().sort({ createdAt: -1 }).limit(200).populate("reporter reported", "name email phone role hospital");
+  res.json(list.map((r) => ({
+    id: r._id, reason: r.reason, details: r.details, status: r.status, adminNote: r.adminNote || "",
+    createdAt: r.createdAt, includeChat: r.includeChat, chat: r.chatSnapshot,
+    reporter: r.reporter, reported: r.reported, reportedRole: r.reportedRole,
+  })));
+}));
+
+app.patch("/api/admin/reports/:id", admin, safe(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ message: "Invalid id" });
+  const update = {};
+  if (req.body.status !== undefined) {
+    if (!["new", "reviewing", "resolved"].includes(req.body.status)) return res.status(400).json({ message: "Invalid status" });
+    update.status = req.body.status;
+  }
+  if (req.body.adminNote !== undefined) update.adminNote = String(req.body.adminNote).slice(0, 1000);
+  const r = await Report.findByIdAndUpdate(req.params.id, update, { new: true });
+  if (!r) return res.status(404).json({ message: "Report not found" });
+  res.json({ id: r._id, status: r.status });
+}));
+
+/* ---------- PHONE NOTIFICATIONS ---------- */
+app.get("/api/push/key", (req, res) => res.json({ key: pushReady ? process.env.VAPID_PUBLIC_KEY : null }));
+
+app.post("/api/push/subscribe", auth([], { allowUnapproved: true }), safe(async (req, res) => {
+  const s = req.body.subscription || {};
+  if (typeof s.endpoint !== "string" || !s.endpoint.startsWith("https://") || !s.keys || !s.keys.p256dh || !s.keys.auth)
+    return res.status(400).json({ message: "Invalid subscription" });
+  // If this phone was used by someone else before, it now belongs to the person who just signed in
+  await PushSub.findOneAndUpdate({ endpoint: s.endpoint }, { user: req.user._id, keys: { p256dh: s.keys.p256dh, auth: s.keys.auth } }, { upsert: true });
+  res.json({ ok: true });
+}));
+
+app.post("/api/push/unsubscribe", auth([], { allowUnapproved: true }), safe(async (req, res) => {
+  await PushSub.deleteOne({ endpoint: String(req.body.endpoint || ""), user: req.user._id });
+  res.json({ ok: true });
 }));
 
 /* ---------- CHAT (REST history + Socket.IO live) ---------- */
@@ -390,6 +627,11 @@ io.on("connection", (socket) => {
     if (!text || !(await User.exists({ _id: pair.patient, doctor: pair.doctor }))) return;
     const msg = await Message.create({ ...pair, sender: u._id, text: String(text).slice(0, 2000) });
     io.to(`chat:${pair.patient}:${pair.doctor}`).to(`doctor:${pair.doctor}`).emit("message", msg);
+    // Phone notification for the other person. It says who wrote, never what they wrote.
+    notifySafe(u.role === "patient" ? pair.doctor : pair.patient, {
+      title: "New message", body: `${u.name} sent you a message`,
+      url: u.role === "patient" ? "/doctor.html" : "/patient.html", tag: `chat-${u._id}`,
+    });
   });
 });
 
@@ -400,19 +642,22 @@ async function ensureAdmin() {
   if (!ADMIN_EMAIL || !ADMIN_PASSWORD) return console.log("No ADMIN_EMAIL / ADMIN_PASSWORD in .env, so no admin account was created");
   if (ADMIN_PASSWORD.length < 10) return console.log("ADMIN_PASSWORD must be at least 10 characters");
   const existing = await User.findOne({ email: ADMIN_EMAIL.toLowerCase() });
-if (existing) {
-  if (existing.role === "admin" && !(await bcrypt.compare(ADMIN_PASSWORD, existing.password))) {
-    existing.password = await bcrypt.hash(ADMIN_PASSWORD, 12);
-    await existing.save();
-    console.log("Admin password updated from .env");
+  if (existing) {
+    // Same admin email: if the password in .env changed, update it
+    if (existing.role === "admin" && !(await bcrypt.compare(ADMIN_PASSWORD, existing.password))) {
+      existing.password = await bcrypt.hash(ADMIN_PASSWORD, 12);
+      await existing.save();
+      console.log("Admin password updated from .env");
+    }
+    return;
   }
-  return;
-}
   await User.create({ role: "admin", name: "Admin", email: ADMIN_EMAIL, password: await bcrypt.hash(ADMIN_PASSWORD, 12) });
   console.log("Admin account created");
 }
 
 mongoose.connect(process.env.MONGO_URI).then(async () => {
   await ensureAdmin();
+  console.log(pushReady ? "Notifications: on" : "Notifications: off (add VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY)");
+  console.log(googleClient ? "Google sign-in: on" : "Google sign-in: off (add GOOGLE_CLIENT_ID)");
   server.listen(process.env.PORT || 5000, () => console.log("API running"));
 });
